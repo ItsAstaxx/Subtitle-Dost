@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="hi-Latn"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Subtitle Dost – Hindi & Hinglish Translator</title>
+<meta name="theme-color" content="#161327">
+<link rel="manifest" href="manifest.json"><link rel="stylesheet" href="style.css">
+</head><body>
+<header><h1>Subtitle Dost</h1><span id="net"></span></header>
+<main>
+<section class="bar">
+ <label class="btn main">Import subtitle<input id="file" type="file" accept=".srt,.vtt,.ass,.ssa,.txt" hidden></label>
+ <select id="model" aria-label="Language model"></select>
+ <button id="load">Download / load model</button>
+</section>
+<section class="bar">
+ <select id="style" aria-label="Translation style"></select>
+ <button id="go" class="main">Translate pending</button>
+ <button id="sel">Translate selected</button>
+ <button id="stop">Stop</button>
+ <button id="undo">Undo</button><button id="redo">Redo</button>
+ <select id="fmt" aria-label="Export format"><option>srt</option><option>vtt</option><option>ass</option><option>txt</option></select>
+ <button id="export">Export</button>
+</section>
+<progress id="prog" value="0" max="1"></progress>
+<p id="status">Pehle model load karo, phir subtitle import karo.</p>
+<details><summary>Vocabulary aur character names</summary>
+ <textarea id="gloss" rows="4" placeholder="Har line mein ek: John=John&#10;bro=bhai"></textarea></details>
+<details><summary>History</summary><ul id="history"></ul></details>
+<div id="rows"></div>
+</main>
+<script type="module" src="app.js"></script>
+</body></html>

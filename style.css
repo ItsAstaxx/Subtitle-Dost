@@ -1,0 +1,19 @@
+:root{--bg:#161327;--card:#221d3a;--text:#f3f0ff;--mute:#a9a2c8;--sub:#ffd84d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 Mukta,"Noto Sans Devanagari",system-ui,sans-serif;color-scheme:dark}
+header,main{max-width:1000px;margin:auto;padding:12px}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{margin:0;color:var(--sub);text-shadow:0 2px 0 #000}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+button,select,.btn{font:inherit;background:var(--card);color:var(--text);border:1px solid #453d6b;border-radius:8px;padding:8px 14px;cursor:pointer;max-width:100%}
+.main{background:var(--sub);color:#1b1600;border-color:var(--sub);font-weight:700}
+button:disabled{opacity:.4}
+:focus-visible{outline:2px solid var(--sub)}
+progress{width:100%;accent-color:var(--sub)}
+#status,.time,#net{color:var(--mute);font-size:14px}
+textarea{width:100%;font:inherit;background:#0f0d1c;color:var(--text);border:1px solid #38315a;border-radius:6px;padding:8px;resize:vertical}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 0;border-top:1px solid #38315a;content-visibility:auto;contain-intrinsic-size:auto 120px}
+.time{grid-column:1/-1}
+.row .out{color:var(--sub)}
+li button{margin:4px}
+@media(max-width:600px){.row{grid-template-columns:1fr}}
