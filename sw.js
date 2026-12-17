@@ -1,8 +1,10 @@
-const C = 'subdost-v1';
+const C = 'subdost-cpu-v2';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'parser.js', 'manifest.json',
-  'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.79/+esm'];
-self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+  'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2/dist/transformers.min.js'];
+self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys()
+  .then(k => Promise.all(k.filter(n => n.startsWith('subdost-') && n !== C).map(n => caches.delete(n))))
+  .then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || (u.origin !== location.origin && u.host !== 'cdn.jsdelivr.net')) return;
