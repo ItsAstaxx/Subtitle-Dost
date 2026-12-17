@@ -1,20 +1,48 @@
 import { parse, build } from './parser.js';
-const LIB = 'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.79/+esm';
+const LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2/dist/transformers.min.js';
+const MODEL = 'Xenova/opus-mt-en-hi';
 const $ = id => document.getElementById(id);
-const STYLES = {
-  'Casual Indian Hinglish': 'everyday Hinglish in Roman letters only',
-  'Mumbai Local Hinglish': 'Mumbai tapori-flavoured Hinglish in Roman letters only',
-  'Delhi Street Hinglish': 'Delhi street Hinglish in Roman letters only',
-  'Natural Human Hindi': 'natural spoken Hindi in Devanagari',
-  'Professional Hindi': 'polite professional Hindi in Devanagari',
-  'Simple Hindi': 'very simple, easy Hindi in Devanagari',
-  'Movie Dub Style': 'dramatic Hindi film dubbing dialogue in Devanagari',
-  'Web Series Conversation Style': 'raw, casual web series Hinglish in Roman letters only'
-};
-let engine, webllm, doc, job, tr = [], undo = [], redo = [], busy = false, stop = false;
+
+// Devanagari -> Roman (Hinglish lipi)
+const pair = s => Object.fromEntries(s.split(' ').map(x => x.split(':')));
+const C = pair('क:k ख:kh ग:g घ:gh ङ:n च:ch छ:chh ज:j झ:jh ञ:n ट:t ठ:th ड:d ढ:dh ण:n त:t थ:th द:d ध:dh न:n प:p फ:ph ब:b भ:bh म:m य:y र:r ल:l व:v श:sh ष:sh स:s ह:h');
+const V = pair('अ:a आ:aa इ:i ई:ee उ:u ऊ:oo ऋ:ri ए:e ऐ:ai ओ:o औ:au ऑ:o');
+const M = pair('ा:aa ि:i ी:ee ु:u ू:oo ृ:ri े:e ै:ai ो:o ौ:au ॉ:o');
+const FIX = pair('नहीं:nahi मैं:main में:mein हूँ:hoon हूं:hoon यह:yeh वह:woh ये:ye वो:woh क्या:kya');
+
+function word(w) {
+  if (FIX[w]) return FIX[w];
+  const p = [], ch = [...w.normalize('NFD')];
+  for (let i = 0; i < ch.length; i++) {
+    const x = ch[i], last = p.at(-1);
+    if (C[x]) {
+      let c = C[x];
+      if (ch[i + 1] === '\u093c') { c = { 'ज': 'z', 'फ': 'f', 'ड': 'r', 'ढ': 'rh' }[x] || c; i++; }
+      p.push({ c, v: 'a', inh: true, n: '' });
+    } else if (V[x]) p.push({ c: '', v: V[x], n: '' });
+    else if (M[x] && last) { last.v = M[x]; last.inh = false; }
+    else if (x === '\u094d' && last) { last.v = ''; last.inh = false; }
+    else if ((x === 'ं' || x === 'ँ') && last) last.n = 'n';
+  }
+  const end = p.at(-1);
+  if (!end) return w;
+  if (p.length > 1 && !end.n) {
+    if (end.inh) end.v = '';
+    else if (end.v === 'aa') end.v = 'a';
+    else if (end.v === 'ee') end.v = 'i';
+  }
+  for (let i = p.length - 2; i > 0; i--)
+    if (p[i].inh && !p[i].n && p[i - 1].v && p[i + 1].c && p[i + 1].v) p[i].v = '';
+  return p.map(s => s.c + s.v + s.n).join('');
+}
+const roman = t => t.replace(/[\u0900-\u0963\u0971-\u097f]+/g, word).replace(/।/g, '.');
+
+let engine, doc, job, tr = [], undo = [], redo = [], busy = false, stop = false;
 const say = m => $('status').textContent = m;
 
-Object.keys(STYLES).forEach(s => $('style').add(new Option(s)));
+['Hindi (देवनागरी)', 'Hinglish (Roman)'].forEach(x => $('style').add(new Option(x)));
+$('model').add(new Option('CPU: English to Hindi (approx. 120 MB)'));
+$('gloss').placeholder = 'Output mein badlav, har line mein ek: galat=sahi';
 const net = () => $('net').textContent = navigator.onLine ? '● Online' : '● Offline';
 addEventListener('online', net); addEventListener('offline', net); net();
 $('gloss').value = localStorage.getItem('gloss') || '';
@@ -22,25 +50,18 @@ $('gloss').oninput = e => localStorage.setItem('gloss', e.target.value);
 navigator.serviceWorker?.register('sw.js');
 navigator.storage?.persist?.();
 
-async function lib() {
-  if (webllm) return;
-  webllm = await import(LIB);
-  webllm.prebuiltAppConfig.model_list.map(m => m.model_id)
-    .filter(id => /^(gemma-2-2b-it|Qwen3-4B|Llama-3\.2-3B|Qwen2\.5-1\.5B-Instruct)-.*q4/.test(id))
-    .sort((a, b) => b.startsWith('gemma') - a.startsWith('gemma'))
-    .forEach(id => $('model').add(new Option(id)));
-}
-lib().catch(e => say('Library load nahi hui: ' + e.message));
-
 $('load').onclick = async () => {
-  if (!navigator.gpu) return say('Is browser mein WebGPU nahi hai. Latest Chrome/Edge try karo.');
   $('load').disabled = true;
   try {
-    await lib();
-    engine = await webllm.CreateMLCEngine($('model').value, { initProgressCallback: p => { say(p.text); $('prog').value = p.progress; } });
-    say('Model ready. Ab offline bhi chalega.');
-  } catch (e) { say('Model load fail: ' + e.message + ' (doosra model try karo)'); }
-  $('load').disabled = false;
+    const { pipeline, env } = await import(LIB);
+    env.allowLocalModels = false;
+    env.backends.onnx.wasm.numThreads = 1;
+    engine = await pipeline('translation', MODEL, {
+      device: 'wasm', dtype: 'q8',
+      progress_callback: p => { if (p.status === 'progress') { say(`${p.file}: ${Math.round(p.progress)}%`); $('prog').value = p.progress / 100; } }
+    });
+    say('CPU model ready. Ab subtitle translate karo.');
+  } catch (e) { say('Model load fail: ' + e.message); $('load').disabled = false; }
 };
 
 // IndexedDB history
@@ -97,50 +118,44 @@ function render() {
   }));
 }
 
-async function ask(ids) {
-  const one = t => t.replace(/\n/g, ' / ');
-  const first = ids[0], last = ids.at(-1);
-  const before = doc.cues.slice(Math.max(0, first - 3), first).map((c, k) => {
-    const i = Math.max(0, first - 3) + k; return `${one(c.text)} => ${one(tr[i])}`; }).join('\n');
-  const after = doc.cues.slice(last + 1, last + 3).map(c => one(c.text)).join('\n');
-  const prompt = `You are an expert Indian subtitle translator. Translate into ${STYLES[$('style').value]}.
-Translate meaning, emotion, sarcasm and slang, never word by word. Keep lines short. Keep character names, " / " breaks and tags like <i>. Source language may be any; detect it.
-Examples of tone: "Don't mess with me." = "Mere saath panga mat lena." (use Devanagari if asked).
-Vocabulary:\n${$('gloss').value}
-Earlier lines (context only):\n${before}
-Coming lines (context only):\n${after}
-Translate ONLY these. Reply one per line as [number] translation, nothing else:
-${ids.map(i => `[${i + 1}] ${one(doc.cues[i].text)}`).join('\n')}`;
-  const r = await engine.chat.completions.create({ messages: [{ role: 'user', content: prompt }], temperature: 0.4, max_tokens: 800 });
-  const got = {};
-  for (const m of r.choices[0].message.content.matchAll(/^\W*\[(\d+)\]\**\s*(.+)$/gm)) got[m[1] - 1] = m[2].trim().replace(/ \/ /g, '\n');
-  return got;
+async function translate(text) {
+  const clean = text.replace(/<[^>]*>/g, '');
+  // dialogue wali "-" lines alag rakho, baaki ko ek sentence banao
+  const parts = /^\s*-/.test(clean) ? clean.split('\n') : [clean.replace(/\n/g, ' ')];
+  const out = [];
+  for (const part of parts) {
+    const dash = /^\s*-\s*/.test(part) ? '- ' : '';
+    const [r] = await engine(part.replace(/^\s*-\s*/, ''), { max_new_tokens: 128 });
+    out.push(dash + r.translation_text.trim());
+  }
+  let v = out.join('\n');
+  if ($('style').value.startsWith('Hinglish')) v = roman(v);
+  for (const line of $('gloss').value.split('\n')) {
+    const [from, to] = line.split('=');
+    if (from?.trim() && to !== undefined) v = v.replaceAll(from.trim(), to.trim());
+  }
+  return v;
 }
 
 async function run(ids) {
   if (busy) return;
   if (!engine || !doc) return say('Model load karo aur subtitle import karo.');
   if (!ids.length) return say('Koi line pending/selected nahi hai.');
-  busy = true; stop = false; snap(); let done = 0, failed = 0;
-  const put = (i, v) => { tr[i] = v; $('o' + i).value = v; };
+  busy = true; stop = false; snap(); let done = 0;
   try {
-    for (let n = 0; n < ids.length && !stop; n += 6) {
-      const batch = ids.slice(n, n + 6), got = await ask(batch);
-      for (const i of batch) {
-        if (stop) break;
-        const v = got[i] || (await ask([i]))[i];
-        if (v) put(i, v); else failed++;
-      }
-      done += batch.length; $('prog').value = done / ids.length;
-      say(`${Math.min(done, ids.length)} / ${ids.length} lines`); await save();
+    for (const i of ids) {
+      if (stop) break;
+      tr[i] = await translate(doc.cues[i].text); $('o' + i).value = tr[i];
+      $('prog').value = ++done / ids.length; say(`${done} / ${ids.length} lines`);
+      if (done % 5 === 0) await save();
     }
-    say(stop ? 'Ruk gaya. Translate pending se resume karo.' : `Ho gaya. ${failed} lines baaki.`);
-  } catch (e) { say(stop ? 'Ruk gaya.' : 'Error: ' + e.message); }
+    say(stop ? 'Ruk gaya. Translate pending se resume karo.' : 'Ho gaya.');
+  } catch (e) { say('Error: ' + e.message); }
   await save(); busy = false; history();
 }
 $('go').onclick = () => run(tr.flatMap((v, i) => v ? [] : [i]));
 $('sel').onclick = () => run([...document.querySelectorAll('#rows input:checked')].map(x => +x.value));
-$('stop').onclick = () => { stop = true; engine?.interruptGenerate(); };
+$('stop').onclick = () => { stop = true; };
 
 $('export').onclick = () => {
   if (!doc) return;
